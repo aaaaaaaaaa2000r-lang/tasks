@@ -89,6 +89,7 @@
   .body { flex: 1; min-width: 0; }
   .title { word-wrap: break-word; white-space: pre-wrap; outline: none; }
   .title[contenteditable="true"] { background: var(--surface-2); border-radius: 6px; padding: 2px 6px; margin: -2px -6px; }
+  .task.rtl > .body { text-align: right; }
   .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
   .flag {
@@ -108,7 +109,7 @@
   .pill.all { color: var(--green); }
   .pill svg { width: 11px; height: 11px; transition: transform .2s; }
   .pill[aria-expanded="true"] svg.chev { transform: rotate(180deg); }
-  .subs { flex: 0 0 100%; border-top: 1px solid var(--line); padding-top: 4px; margin-bottom: -6px; }
+  .subs { flex: 0 0 100%; min-width: 0; border-top: 1px solid var(--line); padding-top: 4px; margin-bottom: -6px; }
   .task.urgent .subs { border-color: rgba(255,90,95,.25); }
   .sub-row { display: flex; align-items: center; min-height: 42px; }
   .sub-check { flex: none; width: 42px; height: 42px; margin-left: -8px; display: grid; place-items: center; }
@@ -119,15 +120,27 @@
   .sub-row.on .sub-check i { background: var(--green); border-color: var(--green); }
   .sub-row.on .sub-check svg { opacity: 1; }
   .sub-text { flex: 1; min-width: 0; font-size: 15px; padding: 8px 4px; overflow-wrap: anywhere; outline: none; }
-  .sub-text[contenteditable="true"] { background: var(--surface-2); border-radius: 6px; }
+  .sub-text:not(.full) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub-text.full { white-space: pre-wrap; }
   .sub-row.on .sub-text { color: var(--muted); text-decoration: line-through; text-decoration-color: #4a4f5d; }
   .sub-del { flex: none; width: 40px; height: 42px; display: grid; place-items: center; color: #6b7080; }
   .sub-del svg { width: 14px; height: 14px; }
-  .sub-add { display: flex; align-items: center; min-height: 44px; }
-  .sub-add input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 16px; padding: 10px 4px 10px 38px; }
-  .sub-add input::placeholder { color: #7b8090; }
-  .sub-add button { flex: none; padding: 10px 8px; font-size: 14px; font-weight: 700; color: var(--accent); }
-  .sub-add input:placeholder-shown + button { visibility: hidden; }
+  .sub-row.open { align-items: flex-start; }
+  .box {
+    flex: 1; min-width: 0; margin: 4px 4px 8px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  }
+  .box:focus-within { border-color: var(--accent); }
+  .box textarea {
+    display: block; width: 100%; min-height: 92px; max-height: 40vh; resize: none; background: none; border: 0; outline: none;
+    padding: 11px 12px 4px; font-size: 16px; line-height: 1.45;
+  }
+  .box textarea::placeholder { color: #7b8090; }
+  .box-bar { display: flex; justify-content: space-between; }
+  .box-bar button { min-height: 42px; padding: 0 14px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .box-bar .go { color: var(--accent); font-weight: 700; }
+  .box-bar .go:disabled { opacity: .35; }
+  .sub-add { padding-left: 34px; }
+  .add-row { display: block; width: 100%; min-height: 44px; padding: 0 4px; text-align: left; font-size: 15px; color: #7b8090; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .typing .composer, .typing .composer * { visibility: hidden; } /* keeps the bottom bar from covering the line being typed */
 
   /* Archive items */
@@ -250,6 +263,8 @@
   let query = '';
   let newId = null;          // task to animate in on the next render
   const expanded = new Set(); // tasks whose sub-tasks are showing
+  let openSub = null;        // sub-task whose writing box is open
+  let adding = null;         // task whose "new sub-task" box is open
   let undoFn = null, toastTimer = null;
 
   function load() {
@@ -265,6 +280,15 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const $ = (id) => document.getElementById(id);
   const esc = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Hebrew + English: pick one base direction for the whole text, so an English word inside Hebrew stays in its place.
+  // Right-to-left if it starts in Hebrew, or if at least half of its words are Hebrew.
+  const RTL = '\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFC', LTR = 'A-Za-z\\u00C0-\\u024F';
+  function textDir(text) {
+    const words = text.replace(/https?:\S+/g, '').match(new RegExp(`[${RTL}]+|[${LTR}]+`, 'g')) || [];
+    const isRtl = (w) => new RegExp(`^[${RTL}]`).test(w);
+    const rtl = words.filter(isRtl).length;
+    return rtl && (isRtl(words[0]) || rtl * 2 >= words.length) ? 'rtl' : 'ltr';
+  }
   const vibrate = (ms = 10) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
 
   // ---------- Dates ----------
@@ -319,10 +343,11 @@
       if (urgent.length) html += `<div class="section-label red">Urgent</div><ul class="list">${urgent.map(taskHTML).join('')}</ul>`;
       if (normal.length) html += `${urgent.length ? '<div class="section-label">Other</div>' : ''}<ul class="list">${normal.map(taskHTML).join('')}</ul>`;
       v.innerHTML = html;
+      v.querySelectorAll('textarea').forEach(fit);
     } else {
       const q = query.trim().toLowerCase();
       const items = state.archive.filter(t => !q || [t, ...subsOf(t)].some(x => x.text.toLowerCase().includes(q)));
-      let html = `<input class="search" id="search" type="search" placeholder="Search archive…" value="${esc(query)}">`;
+      let html = `<input class="search" id="search" type="search" placeholder="Search archive…" dir="${textDir(query)}" value="${esc(query)}">`;
       if (!state.archive.length) html += `<div class="empty"><div class="big">🗂</div>Completed tasks will show up here.</div>`;
       else if (!items.length) html += `<div class="empty">No matches.</div>`;
       else {
@@ -351,33 +376,43 @@
     return `<button class="pill has${done === subs.length ? ' all' : ''}" data-act="subs" aria-expanded="${isOpen}" aria-label="Sub-tasks, ${done} of ${subs.length} done">${done}/${subs.length}${ICON_CHEV}</button>`;
   }
   function subHTML(s, readOnly) {
-    if (readOnly) return `<div class="sub-row${s.done ? ' on' : ''}"><span class="sub-check"><i>${ICON_CHECK}</i></span><div class="sub-text">${esc(s.text)}</div></div>`;
-    return `<div class="sub-row${s.done ? ' on' : ''}" data-sub="${s.id}">
-      <button class="sub-check" data-act="sub-done" aria-label="Done"><i>${ICON_CHECK}</i></button>
-      <div class="sub-text" data-act="sub-edit">${esc(s.text)}</div>
+    const cls = `sub-row${s.done ? ' on' : ''}`, dir = textDir(s.text);
+    if (readOnly) return `<div class="${cls}"><span class="sub-check"><i>${ICON_CHECK}</i></span><div class="sub-text" dir="${dir}" data-act="read">${esc(s.text)}</div></div>`;
+    const check = `<button class="sub-check" data-act="sub-done" aria-label="Done"><i>${ICON_CHECK}</i></button>`;
+    if (s.id === openSub) return `<div class="${cls} open" data-sub="${s.id}">${check}
+      <div class="box"><textarea dir="${dir}" aria-label="Sub-task">${esc(s.text)}</textarea>
+      <div class="box-bar"><button data-act="sub-del">Delete</button><button class="go" data-act="sub-close">Close</button></div></div></div>`;
+    return `<div class="${cls}" data-sub="${s.id}">${check}
+      <div class="sub-text" dir="${dir}" data-act="sub-open">${esc(s.text)}</div>
       <button class="sub-del" data-act="sub-del" aria-label="Delete sub-task">${ICON_X}</button>
     </div>`;
+  }
+  function addHTML(t) {
+    const draft = t.draft || '';
+    if (t.id !== adding) return `<div class="sub-add"><button class="add-row" data-act="add-open" dir="${textDir(draft)}">${draft.trim() ? 'Draft: ' + esc(draft) : 'Add sub-task…'}</button></div>`;
+    return `<div class="sub-add"><div class="box"><textarea dir="${textDir(draft)}" placeholder="Write as much as you need…" aria-label="New sub-task">${esc(draft)}</textarea>
+      <div class="box-bar"><button data-act="add-close">Close</button><button class="go" data-act="add-save"${draft.trim() ? '' : ' disabled'}>Add</button></div></div></div>`;
   }
   function subsHTML(t) {
     if (!expanded.has(t.id)) return '';
     const rows = subsOf(t).map(s => subHTML(s, !!t.doneAt)).join('');
     if (t.doneAt) return rows && `<div class="subs">${rows}</div>`;
-    return `<div class="subs">${rows}<form class="sub-add" autocomplete="off"><input placeholder="Add sub-task…" aria-label="Add sub-task" enterkeyhint="next" maxlength="300"><button type="submit">Add</button></form></div>`;
+    return `<div class="subs">${rows}${addHTML(t)}</div>`;
   }
 
   function taskHTML(t) {
-    return `<li class="task${t.urgent ? ' urgent' : ''}${t.id === newId ? ' new' : ''}" data-id="${t.id}">
+    return `<li class="task${t.urgent ? ' urgent' : ''}${t.id === newId ? ' new' : ''}${textDir(t.text) === 'rtl' ? ' rtl' : ''}" data-id="${t.id}">
       <button class="check" data-act="done" aria-label="Done">${ICON_CHECK}</button>
-      <div class="body"><div class="title" data-act="edit">${esc(t.text)}</div><div class="meta">${ago(t.createdAt)} <span class="pill-slot">${pillHTML(t)}</span></div></div>
+      <div class="body"><div class="title" dir="${textDir(t.text)}" data-act="edit">${esc(t.text)}</div><div class="meta">${ago(t.createdAt)} <span class="pill-slot">${pillHTML(t)}</span></div></div>
       <button class="flag" data-act="urgent" aria-label="Toggle urgent">${ICON_FLAG}</button>
       <button class="more" data-act="menu" aria-label="More">${ICON_MORE}</button>
       ${subsHTML(t)}
     </li>`;
   }
   function archHTML(t) {
-    return `<li class="task done" data-id="${t.id}">
+    return `<li class="task done${textDir(t.text) === 'rtl' ? ' rtl' : ''}" data-id="${t.id}">
       <button class="check on" data-act="restore" aria-label="Restore">${ICON_CHECK}</button>
-      <div class="body"><div class="title">${esc(t.text)}</div><div class="meta">${t.urgent ? '<span style="color:var(--red)">● urgent</span> · ' : ''}done ${time(t.doneAt)} ${pillHTML(t)}</div></div>
+      <div class="body"><div class="title" dir="${textDir(t.text)}">${esc(t.text)}</div><div class="meta">${t.urgent ? '<span style="color:var(--red)">● urgent</span> · ' : ''}done ${time(t.doneAt)} ${pillHTML(t)}</div></div>
       <button class="more" data-act="amenu" aria-label="More">${ICON_MORE}</button>
       ${subsHTML(t)}
     </li>`;
@@ -452,19 +487,25 @@
     toast('Deleted', () => { state[list].splice(i, 0, t); save(); render(); });
   }
 
-  // Edits text in place; item is a task or a sub-task. No re-render, so the tap that ends an edit still lands.
+  // Edits text in place; No re-render, so the tap that ends an edit still lands.
   function startEdit(el, item) {
     if (!el || !item || el.isContentEditable) return;
     el.contentEditable = 'true';
     el.focus();
     const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    const redirect = () => {
+      el.dir = textDir(el.innerText);
+      el.closest('.task').classList.toggle('rtl', el.dir === 'rtl');
+    };
+    el.oninput = redirect;
     el.onblur = () => {
-      el.onblur = el.onkeydown = null;
+      el.onblur = el.onkeydown = el.oninput = null;
       const v = el.innerText.trim();
       el.contentEditable = 'false';
       if (v && v !== item.text) { item.text = v; save(); }
       el.textContent = item.text;
+      redirect();
     };
     el.onkeydown = e => {
       if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
@@ -474,30 +515,74 @@
 
   // ---------- Sub-tasks ----------
   const taskEl = (id) => document.querySelector(`.task[data-id="${id}"]`);
+  // Grow the box with its text (up to the CSS max-height, then it scrolls)
+  function fit(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
+  function redraw(t) {
+    const el = t && taskEl(t.id);
+    if (!el) return;
+    el.outerHTML = view === 'tasks' ? taskHTML(t) : archHTML(t);
+    taskEl(t.id).querySelectorAll('textarea').forEach(fit);
+  }
+  function focusEnd(ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  // Only one writing box is open at a time
+  function setBox(subId, addId) {
+    const before = state.tasks.filter(t => t.id === adding || subsOf(t).some(s => s.id === openSub));
+    openSub = subId; adding = addId;
+    before.forEach(redraw);
+  }
+  function openAdd(t) {
+    expanded.add(t.id);
+    setBox(null, t.id);
+    redraw(t);
+    focusEnd(taskEl(t.id).querySelector('.sub-add textarea'));
+  }
   function toggleSubs(id, forceOpen) {
     const t = state[view].find(t => t.id === id);
     if (!t) return;
-    const focus = forceOpen || !subsOf(t).length;
-    if (expanded.has(id) && !forceOpen) expanded.delete(id); else expanded.add(id);
-    taskEl(id).outerHTML = view === 'tasks' ? taskHTML(t) : archHTML(t);
-    const inp = taskEl(id).querySelector('.sub-add input');
-    if (inp && focus) inp.focus();
+    const isOpen = expanded.has(id);
+    if (forceOpen || (!isOpen && !subsOf(t).length && !t.doneAt)) return openAdd(t);
+    if (isOpen) { expanded.delete(id); if (view === 'tasks') setBox(null, null); } else expanded.add(id);
+    redraw(t);
+  }
+  function openSubBox(t, s, textEl) {
+    const long = textEl.scrollWidth > textEl.clientWidth || s.text.includes('\n');
+    setBox(s.id, null);
+    redraw(t);
+    // Short text: start typing right away. Long text: show it all first, without the keyboard covering it.
+    if (!long) focusEnd(taskEl(t.id).querySelector('.sub-row.open textarea'));
   }
   function refreshPill(t) {
     const slot = taskEl(t.id) && taskEl(t.id).querySelector('.pill-slot');
     if (slot) slot.innerHTML = pillHTML(t);
   }
-  function addSub(form) {
-    const t = state.tasks.find(t => t.id === form.closest('.task').dataset.id);
-    const inp = form.querySelector('input'), text = inp.value.trim();
-    if (!t || !text) return;
+  function addSub(t, btn) {
+    const wrap = btn.closest('.sub-add'), ta = wrap.querySelector('textarea'), text = ta.value.trim();
+    if (!text) return;
     const s = { id: uid(), text, done: false };
     t.subs = [...subsOf(t), s];
+    delete t.draft;
     save(); vibrate(8);
-    form.insertAdjacentHTML('beforebegin', subHTML(s));
-    inp.value = ''; inp.focus();  // stay in the field so several can be added in a row
-    form.scrollIntoView({ block: 'nearest' });
+    wrap.insertAdjacentHTML('beforebegin', subHTML(s));
+    ta.value = ''; ta.dir = 'ltr'; fit(ta); btn.disabled = true;
+    ta.focus();  // stay in the box so several can be added in a row
+    wrap.scrollIntoView({ block: 'nearest' });
     refreshPill(t);
+  }
+  // Every keystroke is saved, so a long text survives the app being closed midway
+  function onBoxInput(ta) {
+    const t = state.tasks.find(t => t.id === ta.closest('.task').dataset.id);
+    const row = ta.closest('.sub-row'), text = ta.value;
+    if (!t) return;
+    ta.dir = textDir(text);
+    fit(ta);
+    if (row) {
+      const s = subsOf(t).find(s => s.id === row.dataset.sub);
+      if (s && text.trim()) s.text = text.trim();
+    } else {
+      if (text.trim()) t.draft = text; else delete t.draft;
+      ta.closest('.box').querySelector('.go').disabled = !text.trim();
+    }
+    save();
   }
   function toggleSub(t, s, row) {
     s.done = !s.done;
@@ -509,6 +594,7 @@
   function removeSub(t, s, row) {
     const i = t.subs.indexOf(s);
     t.subs.splice(i, 1);
+    if (openSub === s.id) openSub = null;
     save(); row.remove(); refreshPill(t);
     toast('Sub-task deleted', () => { t.subs.splice(i, 0, s); save(); render(); });
   }
@@ -530,7 +616,7 @@
 
   // ---------- Sheet ----------
   function sheet(title, opts) {
-    $('sheetInner').innerHTML = (title ? `<h3>${esc(title)}</h3>` : '') +
+    $('sheetInner').innerHTML = (title ? `<h3 dir="${textDir(title)}">${esc(title)}</h3>` : '') +
       opts.map((o, i) => `<button class="opt${o.danger ? ' danger' : ''}" data-i="${i}">${o.label}${o.hint ? `<small>${o.hint}</small>` : ''}</button>`).join('');
     $('sheetInner').querySelectorAll('.opt').forEach(b => b.addEventListener('click', () => { closeSheet(); opts[+b.dataset.i].fn(); }));
     $('backdrop').classList.add('show'); $('sheet').classList.add('show');
@@ -550,13 +636,22 @@
     else if (act === 'urgent') toggleUrgent(id);
     else if (act === 'edit') startEdit(actEl, state.tasks.find(t => t.id === id));
     else if (act === 'subs') toggleSubs(id);
+    else if (act === 'read') actEl.classList.toggle('full');
+    else if (act.startsWith('add-')) {
+      const t = state.tasks.find(t => t.id === id);
+      if (act === 'add-open') openAdd(t);
+      else if (act === 'add-save') addSub(t, actEl);
+      else if (subsOf(t).length || t.draft) setBox(null, null);
+      else toggleSubs(id);
+    }
     else if (act.startsWith('sub-')) {
       const row = actEl.closest('.sub-row');
       const t = state.tasks.find(t => t.id === id);
       const s = t && subsOf(t).find(s => s.id === row.dataset.sub);
       if (!s) return;
       if (act === 'sub-done') toggleSub(t, s, row);
-      else if (act === 'sub-edit') startEdit(actEl, s);
+      else if (act === 'sub-open') openSubBox(t, s, actEl);
+      else if (act === 'sub-close') setBox(null, null);
       else removeSub(t, s, row);
     }
     else if (act === 'restore') restore(id);
@@ -578,18 +673,31 @@
     }
   });
 
-  $('view').addEventListener('submit', e => { e.preventDefault(); addSub(e.target); });
-  $('view').addEventListener('focusin', e => document.body.classList.toggle('typing', e.target.matches('input, [contenteditable="true"]')));
-  $('view').addEventListener('focusout', () => document.body.classList.remove('typing'));
+  $('view').addEventListener('input', e => { if (e.target.matches('textarea')) onBoxInput(e.target); });
+  $('view').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.matches('textarea')) e.target.closest('.box').querySelector('.go').click();
+  });
+  // The bottom bar hides while typing. It returns slightly late, so it can't slide under a finger mid-tap.
+  let typingTimer = null;
+  const syncTyping = () => {
+    const a = document.activeElement;
+    document.body.classList.toggle('typing', $('view').contains(a) && a.matches('input, textarea, [contenteditable="true"]'));
+  };
+  $('view').addEventListener('focusin', () => { clearTimeout(typingTimer); syncTyping(); });
+  $('view').addEventListener('focusout', () => { clearTimeout(typingTimer); typingTimer = setTimeout(syncTyping, 300); });
+  // Removing a focused box doesn't fire focusout in every browser
+  new MutationObserver(() => { clearTimeout(typingTimer); typingTimer = setTimeout(syncTyping, 300); }).observe($('view'), { childList: true, subtree: true });
+  // Box buttons keep the keyboard up, so adding several in a row stays smooth
+  $('view').addEventListener('mousedown', e => { if (e.target.closest('.box-bar')) e.preventDefault(); });
 
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => { view = b.dataset.view; render(); window.scrollTo(0, 0); }));
 
   const input = $('newTask');
-  input.addEventListener('input', () => { $('addBtn').disabled = !input.value.trim(); });
+  input.addEventListener('input', () => { $('addBtn').disabled = !input.value.trim(); input.dir = textDir(input.value); });
   $('addForm').addEventListener('submit', e => {
     e.preventDefault();
     addTask(input.value);
-    input.value = ''; $('addBtn').disabled = true;
+    input.value = ''; input.dir = 'ltr'; $('addBtn').disabled = true;
     urgentNew = false; $('urgentToggle').classList.remove('on'); input.placeholder = 'Add a task…';
     input.focus();
   });
