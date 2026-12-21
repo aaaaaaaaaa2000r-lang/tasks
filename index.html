@@ -67,8 +67,9 @@
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
     padding: 12px 10px 12px 14px; min-height: 56px;
     transition: transform .25s ease, opacity .25s ease, background .2s, border-color .2s;
-    animation: pop .22s ease;
+    flex-wrap: wrap;
   }
+  .task.new { animation: pop .22s ease; }
   @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.98); } }
   .task.urgent { background: var(--red-bg); border-color: rgba(255,90,95,.45); }
   .task.urgent::before {
@@ -88,7 +89,7 @@
   .body { flex: 1; min-width: 0; }
   .title { word-wrap: break-word; white-space: pre-wrap; outline: none; }
   .title[contenteditable="true"] { background: var(--surface-2); border-radius: 6px; padding: 2px 6px; margin: -2px -6px; }
-  .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
   .flag {
     flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #545a69; transition: .15s;
@@ -98,9 +99,39 @@
   .more { flex: none; width: 32px; height: 36px; display: grid; place-items: center; color: #545a69; }
   .more svg { width: 18px; height: 18px; }
 
+  /* Sub-tasks */
+  .pill {
+    font-size: 12px; font-weight: 600; color: var(--muted); padding: 3px 12px 13px 10px; margin: -3px 0 -13px;
+    display: inline-flex; align-items: center; gap: 5px; vertical-align: top; font-variant-numeric: tabular-nums;
+  }
+  .pill.has { color: var(--accent); }
+  .pill.all { color: var(--green); }
+  .pill svg { width: 11px; height: 11px; transition: transform .2s; }
+  .pill[aria-expanded="true"] svg.chev { transform: rotate(180deg); }
+  .subs { flex: 0 0 100%; border-top: 1px solid var(--line); padding-top: 4px; margin-bottom: -6px; }
+  .task.urgent .subs { border-color: rgba(255,90,95,.25); }
+  .sub-row { display: flex; align-items: center; min-height: 42px; }
+  .sub-check { flex: none; width: 42px; height: 42px; margin-left: -8px; display: grid; place-items: center; }
+  .sub-check i {
+    width: 20px; height: 20px; border-radius: 50%; border: 2px solid #4a4f5d; display: grid; place-items: center; transition: .15s;
+  }
+  .sub-check svg { width: 11px; height: 11px; color: #0e0f13; opacity: 0; }
+  .sub-row.on .sub-check i { background: var(--green); border-color: var(--green); }
+  .sub-row.on .sub-check svg { opacity: 1; }
+  .sub-text { flex: 1; min-width: 0; font-size: 15px; padding: 8px 4px; overflow-wrap: anywhere; outline: none; }
+  .sub-text[contenteditable="true"] { background: var(--surface-2); border-radius: 6px; }
+  .sub-row.on .sub-text { color: var(--muted); text-decoration: line-through; text-decoration-color: #4a4f5d; }
+  .sub-del { flex: none; width: 40px; height: 42px; display: grid; place-items: center; color: #6b7080; }
+  .sub-del svg { width: 14px; height: 14px; }
+  .sub-add { display: flex; align-items: center; min-height: 44px; }
+  .sub-add input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 16px; padding: 10px 4px 10px 38px; }
+  .sub-add input::placeholder { color: #7b8090; }
+  .sub-add button { flex: none; padding: 10px 8px; font-size: 14px; font-weight: 700; color: var(--accent); }
+  .sub-add input:placeholder-shown + button { visibility: hidden; }
+  .typing .composer, .typing .composer * { visibility: hidden; } /* keeps the bottom bar from covering the line being typed */
+
   /* Archive items */
   .task.done .title { color: var(--muted); text-decoration: line-through; text-decoration-color: #4a4f5d; }
-  .task.done { animation: none; }
   .restore { font-size: 13px; font-weight: 600; color: var(--accent); padding: 8px 6px; }
   .search {
     width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
@@ -208,11 +239,17 @@
   const ICON_FLAG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 21V4h9l.4 2H20v10h-6.6l-.4-2H7v7z"/></svg>';
   const ICON_MORE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>';
 
+  const ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const ICON_CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+  const ICON_PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+
   // ---------- State (stored only on this device) ----------
   let state = load();
   let view = 'tasks';
   let urgentNew = false;
   let query = '';
+  let newId = null;          // task to animate in on the next render
+  const expanded = new Set(); // tasks whose sub-tasks are showing
   let undoFn = null, toastTimer = null;
 
   function load() {
@@ -284,7 +321,7 @@
       v.innerHTML = html;
     } else {
       const q = query.trim().toLowerCase();
-      const items = state.archive.filter(t => !q || t.text.toLowerCase().includes(q));
+      const items = state.archive.filter(t => !q || [t, ...subsOf(t)].some(x => x.text.toLowerCase().includes(q)));
       let html = `<input class="search" id="search" type="search" placeholder="Search archive…" value="${esc(query)}">`;
       if (!state.archive.length) html += `<div class="empty"><div class="big">🗂</div>Completed tasks will show up here.</div>`;
       else if (!items.length) html += `<div class="empty">No matches.</div>`;
@@ -307,19 +344,42 @@
     }
   }
 
+  const subsOf = (t) => t.subs || [];
+  function pillHTML(t) {
+    const subs = subsOf(t), done = subs.filter(s => s.done).length, isOpen = expanded.has(t.id);
+    if (!subs.length) return t.doneAt ? '' : `<button class="pill" data-act="subs" aria-expanded="${isOpen}">${ICON_PLUS}Sub-task</button>`;
+    return `<button class="pill has${done === subs.length ? ' all' : ''}" data-act="subs" aria-expanded="${isOpen}" aria-label="Sub-tasks, ${done} of ${subs.length} done">${done}/${subs.length}${ICON_CHEV}</button>`;
+  }
+  function subHTML(s, readOnly) {
+    if (readOnly) return `<div class="sub-row${s.done ? ' on' : ''}"><span class="sub-check"><i>${ICON_CHECK}</i></span><div class="sub-text">${esc(s.text)}</div></div>`;
+    return `<div class="sub-row${s.done ? ' on' : ''}" data-sub="${s.id}">
+      <button class="sub-check" data-act="sub-done" aria-label="Done"><i>${ICON_CHECK}</i></button>
+      <div class="sub-text" data-act="sub-edit">${esc(s.text)}</div>
+      <button class="sub-del" data-act="sub-del" aria-label="Delete sub-task">${ICON_X}</button>
+    </div>`;
+  }
+  function subsHTML(t) {
+    if (!expanded.has(t.id)) return '';
+    const rows = subsOf(t).map(s => subHTML(s, !!t.doneAt)).join('');
+    if (t.doneAt) return rows && `<div class="subs">${rows}</div>`;
+    return `<div class="subs">${rows}<form class="sub-add" autocomplete="off"><input placeholder="Add sub-task…" aria-label="Add sub-task" enterkeyhint="next" maxlength="300"><button type="submit">Add</button></form></div>`;
+  }
+
   function taskHTML(t) {
-    return `<li class="task${t.urgent ? ' urgent' : ''}" data-id="${t.id}">
+    return `<li class="task${t.urgent ? ' urgent' : ''}${t.id === newId ? ' new' : ''}" data-id="${t.id}">
       <button class="check" data-act="done" aria-label="Done">${ICON_CHECK}</button>
-      <div class="body"><div class="title" data-act="edit">${esc(t.text)}</div><div class="meta">${ago(t.createdAt)}</div></div>
+      <div class="body"><div class="title" data-act="edit">${esc(t.text)}</div><div class="meta">${ago(t.createdAt)} <span class="pill-slot">${pillHTML(t)}</span></div></div>
       <button class="flag" data-act="urgent" aria-label="Toggle urgent">${ICON_FLAG}</button>
       <button class="more" data-act="menu" aria-label="More">${ICON_MORE}</button>
+      ${subsHTML(t)}
     </li>`;
   }
   function archHTML(t) {
     return `<li class="task done" data-id="${t.id}">
       <button class="check on" data-act="restore" aria-label="Restore">${ICON_CHECK}</button>
-      <div class="body"><div class="title">${esc(t.text)}</div><div class="meta">${t.urgent ? '<span style="color:var(--red)">● urgent</span> · ' : ''}done ${time(t.doneAt)}</div></div>
+      <div class="body"><div class="title">${esc(t.text)}</div><div class="meta">${t.urgent ? '<span style="color:var(--red)">● urgent</span> · ' : ''}done ${time(t.doneAt)} ${pillHTML(t)}</div></div>
       <button class="more" data-act="amenu" aria-label="More">${ICON_MORE}</button>
+      ${subsHTML(t)}
     </li>`;
   }
 
@@ -329,7 +389,9 @@
     if (!text) return;
     const t = { id: uid(), text, urgent: urgentNew, createdAt: Date.now() };
     state.tasks.unshift(t);
+    newId = t.id;
     save(); render(); vibrate(8);
+    newId = null;
   }
 
   function complete(id) {
@@ -390,28 +452,72 @@
     toast('Deleted', () => { state[list].splice(i, 0, t); save(); render(); });
   }
 
-  function startEdit(el, id) {
-    const t = state.tasks.find(t => t.id === id);
-    if (!t || el.isContentEditable) return;
+  // Edits text in place; item is a task or a sub-task. No re-render, so the tap that ends an edit still lands.
+  function startEdit(el, item) {
+    if (!el || !item || el.isContentEditable) return;
     el.contentEditable = 'true';
     el.focus();
     const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-    const finish = () => {
-      el.removeEventListener('blur', finish);
+    el.onblur = () => {
+      el.onblur = el.onkeydown = null;
       const v = el.innerText.trim();
       el.contentEditable = 'false';
-      if (v && v !== t.text) { t.text = v; save(); }
-      render();
+      if (v && v !== item.text) { item.text = v; save(); }
+      el.textContent = item.text;
     };
-    el.addEventListener('blur', finish);
-    el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } if (e.key === 'Escape') { el.innerText = t.text; el.blur(); } });
+    el.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+      if (e.key === 'Escape') { el.textContent = item.text; el.blur(); }
+    };
+  }
+
+  // ---------- Sub-tasks ----------
+  const taskEl = (id) => document.querySelector(`.task[data-id="${id}"]`);
+  function toggleSubs(id, forceOpen) {
+    const t = state[view].find(t => t.id === id);
+    if (!t) return;
+    const focus = forceOpen || !subsOf(t).length;
+    if (expanded.has(id) && !forceOpen) expanded.delete(id); else expanded.add(id);
+    taskEl(id).outerHTML = view === 'tasks' ? taskHTML(t) : archHTML(t);
+    const inp = taskEl(id).querySelector('.sub-add input');
+    if (inp && focus) inp.focus();
+  }
+  function refreshPill(t) {
+    const slot = taskEl(t.id) && taskEl(t.id).querySelector('.pill-slot');
+    if (slot) slot.innerHTML = pillHTML(t);
+  }
+  function addSub(form) {
+    const t = state.tasks.find(t => t.id === form.closest('.task').dataset.id);
+    const inp = form.querySelector('input'), text = inp.value.trim();
+    if (!t || !text) return;
+    const s = { id: uid(), text, done: false };
+    t.subs = [...subsOf(t), s];
+    save(); vibrate(8);
+    form.insertAdjacentHTML('beforebegin', subHTML(s));
+    inp.value = ''; inp.focus();  // stay in the field so several can be added in a row
+    form.scrollIntoView({ block: 'nearest' });
+    refreshPill(t);
+  }
+  function toggleSub(t, s, row) {
+    s.done = !s.done;
+    save(); vibrate(8);
+    row.classList.toggle('on', s.done);
+    refreshPill(t);
+    if (s.done && t.subs.every(x => x.done)) toast('All sub-tasks done', () => complete(t.id), 'Finish task');
+  }
+  function removeSub(t, s, row) {
+    const i = t.subs.indexOf(s);
+    t.subs.splice(i, 1);
+    save(); row.remove(); refreshPill(t);
+    toast('Sub-task deleted', () => { t.subs.splice(i, 0, s); save(); render(); });
   }
 
   // ---------- Toast ----------
-  function toast(text, undo) {
+  function toast(text, undo, label = 'Undo') {
     $('toastText').textContent = text;
     undoFn = undo || null;
+    $('toastUndo').textContent = label;
     $('toastUndo').style.display = undo ? '' : 'none';
     $('toast').classList.add('show');
     clearTimeout(toastTimer);
@@ -442,12 +548,23 @@
     const act = actEl.dataset.act;
     if (act === 'done') complete(id);
     else if (act === 'urgent') toggleUrgent(id);
-    else if (act === 'edit') startEdit(actEl, id);
+    else if (act === 'edit') startEdit(actEl, state.tasks.find(t => t.id === id));
+    else if (act === 'subs') toggleSubs(id);
+    else if (act.startsWith('sub-')) {
+      const row = actEl.closest('.sub-row');
+      const t = state.tasks.find(t => t.id === id);
+      const s = t && subsOf(t).find(s => s.id === row.dataset.sub);
+      if (!s) return;
+      if (act === 'sub-done') toggleSub(t, s, row);
+      else if (act === 'sub-edit') startEdit(actEl, s);
+      else removeSub(t, s, row);
+    }
     else if (act === 'restore') restore(id);
     else if (act === 'menu') {
       const t = state.tasks.find(t => t.id === id);
       sheet(t.text, [
-        { label: 'Edit', fn: () => startEdit(document.querySelector(`.task[data-id="${id}"] .title`), id) },
+        { label: 'Edit', fn: () => startEdit(taskEl(id).querySelector('.title'), t) },
+        { label: 'Add sub-task', fn: () => toggleSubs(id, true) },
         { label: t.urgent ? 'Remove urgent' : 'Mark as urgent', fn: () => toggleUrgent(id) },
         { label: 'Mark as done', fn: () => complete(id) },
         { label: 'Delete', danger: true, hint: 'Removes it without archiving', fn: () => remove('tasks', id) },
@@ -460,6 +577,10 @@
       ]);
     }
   });
+
+  $('view').addEventListener('submit', e => { e.preventDefault(); addSub(e.target); });
+  $('view').addEventListener('focusin', e => document.body.classList.toggle('typing', e.target.matches('input, [contenteditable="true"]')));
+  $('view').addEventListener('focusout', () => document.body.classList.remove('typing'));
 
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => { view = b.dataset.view; render(); window.scrollTo(0, 0); }));
 
@@ -518,7 +639,7 @@
   });
 
   // Keep "x ago" labels fresh, and sync if another tab changes data
-  setInterval(() => { if (view === 'tasks' && !document.querySelector('[contenteditable="true"]')) render(); }, 60000);
+  setInterval(() => { if (view === 'tasks' && !$('view').contains(document.activeElement)) render(); }, 60000);
   window.addEventListener('storage', e => { if (e.key === KEY) { state = load(); render(); } });
 
   render();
