@@ -1,22 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#343437"/>
-      <stop offset="1" stop-color="#232325"/>
-    </linearGradient>
-    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset=".55" stop-color="#dcdcde"/>
-      <stop offset="1" stop-color="#a9a9ad"/>
-    </linearGradient>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity=".45"/>
-    </filter>
-  </defs>
-  <rect width="512" height="512" fill="url(#bg)"/>
-  <g filter="url(#shadow)" fill="none" stroke="url(#metal)" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="256" cy="262" r="140" stroke-width="40"/>
-    <path d="M190 266l46 46 90-98" stroke-width="44"/>
+  <!-- Flat black + white on purpose: iOS dark/tinted mode adds its own grey glass and metal shading. -->
+  <rect width="512" height="512" fill="#000"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="256" cy="262" r="136" stroke-width="30"/>
+    <path d="M196 266l42 42 82-90" stroke-width="34"/>
   </g>
-  <circle cx="368" cy="150" r="26" fill="url(#metal)" filter="url(#shadow)"/>
+  <circle cx="362" cy="152" r="20" fill="#fff"/>
 </svg>
