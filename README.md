@@ -11,3 +11,6 @@ A tiny dark-themed task list for iPhone. Everything is stored only on your devic
 
 ## Install on iPhone
 Open the site in Safari → Share → **Add to Home Screen**. It then opens full-screen and works offline.
+
+## Android app
+`android/` wraps the same page in a small app with no internet permission. Build with `android/build.sh`.
