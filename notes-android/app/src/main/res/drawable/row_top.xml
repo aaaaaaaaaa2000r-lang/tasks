@@ -1,0 +1,4 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android" android:exitFadeDuration="200">
+    <item android:state_pressed="true"><shape><solid android:color="@color/pressed"/><corners android:topLeftRadius="14dp" android:topRightRadius="14dp"/></shape></item>
+    <item><shape><solid android:color="@color/card"/><corners android:topLeftRadius="14dp" android:topRightRadius="14dp"/></shape></item>
+</selector>

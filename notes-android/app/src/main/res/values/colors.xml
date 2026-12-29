@@ -1,0 +1,15 @@
+<resources>
+    <color name="bg">#F2F2F7</color>
+    <color name="card">#FFFFFF</color>
+    <color name="pressed">#E5E5EA</color>
+    <color name="editor_bg">#FFFFFF</color>
+    <color name="text">#000000</color>
+    <color name="text2">#76767B</color>
+    <color name="separator">#333C3C43</color>
+    <color name="fill">#1F767680</color>
+    <color name="accent">#C98F00</color>
+    <color name="danger">#FF3B30</color>
+    <color name="highlight">#80FFD60A</color>
+    <color name="selection">#55E0A800</color>
+    <bool name="light">true</bool>
+</resources>
