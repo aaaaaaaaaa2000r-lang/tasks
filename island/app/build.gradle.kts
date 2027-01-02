@@ -26,6 +26,12 @@ android {
             keyPassword = keystore.getProperty("keyPassword")
         }
     }
+    flavorDimensions += "access"
+    productFlavors {
+        create("full")
+        // No notification access, which Play Protect blocks when sideloading on the phone.
+        create("lite") { versionNameSuffix = "-lite" }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true

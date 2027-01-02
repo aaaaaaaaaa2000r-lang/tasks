@@ -23,19 +23,21 @@ A static black pill around the front camera. Kotlin, one module, no dependencies
 4. In the same terminal:
    ```
    $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-   .\gradlew.bat assembleRelease
+   .\gradlew.bat assembleFullRelease
    ```
-   The result is `app\build\outputs\apk\release\app-release.apk`.
+   The result is `app\build\outputs\apk\full\release\app-full-release.apk`.
+
+`assembleLiteRelease` builds a version without notification access. It cannot hide for live activities, but Play Protect is less likely to block it. Both versions install over each other.
 
 ## Install
 
 Over USB, with USB debugging on:
 
 ```
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\release\app-release.apk
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\full\release\app-full-release.apk
 ```
 
-Copying the APK to the phone and tapping it also works. Android may then grey out the permissions below as "restricted settings". To unlock them: long-press the app icon → **App info** → **⋮** → **Allow restricted settings**.
+Copying the APK to the phone and tapping it usually gets the full version blocked by Play Protect (because of notification access); the lite version is meant for that. Android may then grey out the permissions below as "restricted settings". To unlock them: long-press the app icon → **App info** → **⋮** → **Allow restricted settings**.
 
 Turn USB debugging off again afterwards; some banking apps complain about it.
 

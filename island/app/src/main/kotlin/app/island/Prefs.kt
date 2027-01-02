@@ -7,10 +7,10 @@ import android.content.SharedPreferences
 class Prefs(context: Context) {
     val sp: SharedPreferences = context.getSharedPreferences("island", Context.MODE_PRIVATE)
 
-    // 19% of the screen width fits between the notification icons and the status
+    // 16.5% of the screen width fits between the notification icons and the status
     // icons of a busy OnePlus 15 status bar. An iPhone's pill is about 126 dp.
     private val defaultWidth =
-        (context.resources.configuration.run { minOf(screenWidthDp, screenHeightDp) } * 0.19f).toInt().toFloat()
+        (context.resources.configuration.run { minOf(screenWidthDp, screenHeightDp) } * 0.165f).toInt().toFloat()
 
     val enabled get() = sp.getBoolean(ENABLED, false)
     val hideLive get() = sp.getBoolean(HIDE_LIVE, true)

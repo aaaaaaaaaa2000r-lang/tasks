@@ -19,6 +19,7 @@ import kotlin.math.roundToInt
 class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
+    private val liveAlerts by lazy { resources.getBoolean(R.bool.live_alerts) }
     private val listener by lazy { ComponentName(this, LiveListener::class.java) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +58,12 @@ class SettingsActivity : Activity() {
         slider(R.id.offset, R.string.offset, Prefs.OFFSET, prefs.offset, -15f, 15f, 0.5f, R.string.dp)
         slider(R.id.radius, R.string.radius, Prefs.RADIUS, prefs.radius, 0f, 25f, 0.5f, R.string.dp)
         slider(R.id.hold, R.string.hold, Prefs.HOLD, prefs.hold, 0f, 2000f, 50f, R.string.ms)
+
+        if (!liveAlerts) {
+            for (id in intArrayOf(R.id.perm_listener, R.id.hide_live, R.id.hold)) {
+                findViewById<View>(id).visibility = View.GONE
+            }
+        }
     }
 
     override fun onResume() {
@@ -65,7 +72,7 @@ class SettingsActivity : Activity() {
         IslandService.sync(this)
         findViewById<View>(R.id.enabled).findViewById<Switch>(R.id.toggle).isChecked = prefs.enabled
         val overlay = Settings.canDrawOverlays(this)
-        val notifications = getSystemService(NotificationManager::class.java)
+        val notifications = !liveAlerts || getSystemService(NotificationManager::class.java)
             .isNotificationListenerAccessGranted(listener)
         val battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         granted(R.id.perm_overlay, overlay)
