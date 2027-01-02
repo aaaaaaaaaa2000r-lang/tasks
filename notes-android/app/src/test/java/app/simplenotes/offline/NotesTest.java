@@ -246,6 +246,73 @@ public class NotesTest {
         shot("editor-dark");
     }
 
+    String count() { return this.<TextView>view(R.id.find_count).getText().toString(); }
+
+    void tapSheet(String label) {
+        java.util.ArrayList<View> found = new java.util.ArrayList<>();
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView()
+                .findViewsWithText(found, label, View.FIND_VIEWS_WITH_TEXT);
+        found.get(0).performClick();
+        idle();
+    }
+
+    @Test public void searchInsideANote() throws Exception {
+        add("Plan\nan apple and חלב\nbanana", 0);
+        launch();
+        tapNote(1);
+        view(R.id.find).performClick();
+        idle();
+        this.<TextView>view(R.id.find_text).setText("AN");
+        assertEquals("1/5", count()); // Pl-an, an, an-d, b-an-an-a
+        view(R.id.find_next).performClick();
+        assertEquals("2/5", count());
+        shot("find");
+        view(R.id.find_previous).performClick();
+        view(R.id.find_previous).performClick();
+        assertEquals("5/5", count());
+        this.<TextView>view(R.id.find_text).setText("חלב");
+        assertEquals("1/1", count());
+        editor().append(" חלב");
+        assertEquals("1/2", count());
+        this.<TextView>view(R.id.find_text).setText("zzz");
+        assertEquals("0", count());
+        app.onBackPressed();
+        idle();
+        assertFalse(shown(R.id.find_bar));
+        assertTrue(shown(R.id.editor_screen));
+        assertEquals("Plan\nan apple and חלב\nbanana חלב", editor().getText().toString());
+    }
+
+    @Test public void deletingALockedNoteNeedsTheCode() throws Exception {
+        MainActivity.vault.open(MainActivity.vault.create("1234"));
+        Note n = MainActivity.store.create();
+        n.text = "secret";
+        n.locked = true;
+        MainActivity.store.save(n);
+        n.text = null;
+        MainActivity.vault.close();
+        launch();
+        ListView list = view(R.id.list);
+        for (String attempt : new String[]{"", "0000", "1234"}) {
+            list.getOnItemLongClickListener().onItemLongClick(list, null, 1, 1);
+            idle();
+            tapSheet("Delete note");
+            tapSheet("Delete note");
+            assertTrue(shown(R.id.pin));
+            assertEquals(1, MainActivity.store.notes.size());
+            code(attempt);
+            if (attempt.equals("1234")) break;
+            if (!attempt.isEmpty()) await(() -> ((TextView) ((android.view.ViewGroup) view(R.id.pin)).getChildAt(1)).getText().toString().startsWith("Wrong"));
+            assertEquals(1, MainActivity.store.notes.size());
+            app.onBackPressed();
+            idle();
+        }
+        await(() -> MainActivity.store.notes.isEmpty());
+        MainActivity.store.flush();
+        assertEquals(0, dir.list().length);
+        assertFalse(MainActivity.vault.isOpen());
+    }
+
     @Test public void deleteAndEmptyNotes() throws Exception {
         add("one", 0);
         launch();

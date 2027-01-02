@@ -32,6 +32,8 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,7 +41,7 @@ import javax.crypto.SecretKey;
 
 /** The whole app: the list, the editor sliding over it, and the code keypad on top of both. */
 public class MainActivity extends Activity {
-    private static final int SAVE_DELAY = 600, SLIDE = 320, MAX_HIGHLIGHTS = 500;
+    private static final int SAVE_DELAY = 600, SLIDE = 320, MAX_MATCHES = 999;
 
     // Shared by consecutive instances, so that switching light/dark keeps an open note open.
     static Vault vault;
@@ -49,7 +51,8 @@ public class MainActivity extends Activity {
     private final Runnable save = this::saveNow;
     private View listScreen, editorScreen;
     private PinView pin;
-    private BidiEditText search, editor;
+    private BidiEditText search, editor, findText;
+    private View findBar;
     private ScrollView scroll;
     private ImageButton lock;
     private NotesAdapter adapter;
@@ -58,6 +61,11 @@ public class MainActivity extends Activity {
     /** The note in the editor, or null when the list is showing. */
     private Note open;
     private boolean loading;
+    /** Where the search inside the note found something, and which of those is the current one. */
+    private final List<int[]> matches = new ArrayList<>();
+    private int match;
+    /** The note was opened from a search in the list, so Back goes straight back there. */
+    private boolean findFromList;
     /** A locked note that was open when the app was left; asks for the code on return. */
     private String reopenId;
 
@@ -76,9 +84,12 @@ public class MainActivity extends Activity {
         editor = findViewById(R.id.editor);
         scroll = findViewById(R.id.scroll);
         lock = findViewById(R.id.lock);
+        findBar = findViewById(R.id.find_bar);
+        findText = findViewById(R.id.find_text);
         fitSystemBars();
         setUpList();
         setUpEditor();
+        setUpFind();
         refresh();
 
         if (state != null) {
@@ -170,13 +181,15 @@ public class MainActivity extends Activity {
         editor.addTextChangedListener(new After(() -> {
             styleTitle();
             if (loading) return;
-            clearHighlights();
+            if (finding()) find(false);
             handler.removeCallbacks(save);
             handler.postDelayed(save, SAVE_DELAY);
         }));
         // Keep the cursor in sight when the keyboard comes up.
         scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (b - t < ob - ot && editor.isFocused()) scroll.post(() -> reveal(editor.getSelectionEnd()));
+            if (b - t >= ob - ot) return;
+            if (editor.isFocused()) scroll.post(() -> reveal(editor.getSelectionEnd()));
+            else if (finding()) scroll.post(this::revealMatch);
         });
     }
 
@@ -206,7 +219,7 @@ public class MainActivity extends Activity {
         scroll.scrollTo(0, 0);
         showLockState();
         Pattern query = NotesAdapter.pattern(search.getText().toString());
-        if (query != null && !isNew) highlight(query);
+        if (query != null && !isNew) openFind(search.getText().toString().trim(), true);
 
         editorScreen.setVisibility(View.VISIBLE);
         if (isNew) {
@@ -226,6 +239,7 @@ public class MainActivity extends Activity {
         Note note = open;
         saveNow();
         open = null;
+        closeFind();
         // Emptied notes disappear, like ones that never got any text.
         if (note.text != null && note.text.trim().isEmpty()) store.delete(note);
         if (note.locked) {
@@ -320,25 +334,96 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void highlight(Pattern query) {
-        Editable s = editor.getText();
-        Matcher m = query.matcher(s.toString());
-        int first = -1;
-        for (int n = 0; n < MAX_HIGHLIGHTS && m.find(); n++) {
-            if (first < 0) first = m.start();
-            s.setSpan(new BackgroundColorSpan(getColor(R.color.highlight)), m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        if (first < 0) return;
-        int at = first;
-        editor.setSelection(at);
-        editor.post(() -> reveal(at));
+    // ---- Searching inside the open note ----
+
+    private void setUpFind() {
+        findViewById(R.id.find).setOnClickListener(v -> {
+            if (finding()) {
+                closeFind();
+                return;
+            }
+            openFind("", false);
+            findText.requestFocus();
+            findText.post(() -> keyboard().showSoftInput(findText, 0));
+        });
+        findViewById(R.id.find_previous).setOnClickListener(v -> step(-1));
+        findViewById(R.id.find_next).setOnClickListener(v -> step(1));
+        findViewById(R.id.find_close).setOnClickListener(v -> closeFind());
+        findText.addTextChangedListener(new After(() -> {
+            if (finding()) find(true);
+        }));
+        findText.setOnEditorActionListener((v, action, event) -> {
+            step(1);
+            return true;
+        });
     }
 
-    private void clearHighlights() {
+    private boolean finding() {
+        return findBar.getVisibility() == View.VISIBLE;
+    }
+
+    private void openFind(String query, boolean fromList) {
+        findFromList = fromList;
+        findBar.setVisibility(View.VISIBLE);
+        findText.setText(query);
+        findText.setSelection(findText.length());
+    }
+
+    private void closeFind() {
+        if (!finding()) return;
+        if (findText.isFocused()) {
+            hideKeyboard();
+            editorScreen.requestFocus();
+        }
+        findBar.setVisibility(View.GONE);
+        findText.setText("");
+        matches.clear();
+        showMatches();
+    }
+
+    /** @param restart go to the first match; otherwise stay put, as the note itself was edited */
+    private void find(boolean restart) {
+        matches.clear();
+        Pattern query = NotesAdapter.pattern(findText.getText().toString());
+        if (query != null) {
+            Matcher m = query.matcher(editor.getText().toString());
+            while (matches.size() < MAX_MATCHES && m.find()) matches.add(new int[]{m.start(), m.end()});
+        }
+        match = restart ? 0 : Math.max(0, Math.min(match, matches.size() - 1));
+        showMatches();
+        if (restart) editor.post(this::revealMatch);
+    }
+
+    private void step(int by) {
+        if (matches.isEmpty()) return;
+        match = Math.floorMod(match + by, matches.size());
+        showMatches();
+        revealMatch();
+    }
+
+    private void revealMatch() {
+        if (match < matches.size()) reveal(matches.get(match)[0]);
+    }
+
+    private void showMatches() {
         Editable s = editor.getText();
-        for (BackgroundColorSpan span : s.getSpans(0, s.length(), BackgroundColorSpan.class)) {
-            // Leave alone what the keyboard marks while composing a word.
-            if ((s.getSpanFlags(span) & Spanned.SPAN_COMPOSING) == 0) s.removeSpan(span);
+        for (MatchSpan span : s.getSpans(0, s.length(), MatchSpan.class)) s.removeSpan(span);
+        for (int i = 0; i < matches.size(); i++) {
+            int color = getColor(i == match ? R.color.highlight_current : R.color.highlight);
+            s.setSpan(new MatchSpan(color), matches.get(i)[0], matches.get(i)[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        boolean any = !matches.isEmpty();
+        this.<TextView>findViewById(R.id.find_count).setText(
+                any ? (match + 1) + "/" + matches.size() : findText.getText().toString().trim().isEmpty() ? "" : "0");
+        for (int id : new int[]{R.id.find_previous, R.id.find_next}) {
+            findViewById(id).setEnabled(any);
+            findViewById(id).setAlpha(any ? 1 : 0.35f);
+        }
+    }
+
+    private static final class MatchSpan extends BackgroundColorSpan {
+        MatchSpan(int color) {
+            super(color);
         }
     }
 
@@ -404,6 +489,7 @@ public class MainActivity extends Activity {
         if (editor.getImeOptions() != options) {
             editor.setImeOptions(options);
             keyboard().restartInput(editor);
+            findText.setImeOptions(options | EditorInfo.IME_ACTION_SEARCH);
         }
         updateSecure();
     }
@@ -419,6 +505,7 @@ public class MainActivity extends Activity {
         getWindow().setFlags(secure ? WindowManager.LayoutParams.FLAG_SECURE : 0, WindowManager.LayoutParams.FLAG_SECURE);
     }
 
+    /** A locked note can only be deleted with the code; when it is open, that was entered already. */
     private void confirmDelete(Note note) {
         show(new Sheet(this, "This can’t be undone.").add(R.string.delete, true, () -> {
             if (note == open) {
@@ -429,6 +516,13 @@ public class MainActivity extends Activity {
                 loading = false;
                 note.text = "";
                 closeEditor();
+            } else if (note.locked) {
+                withCode(() -> {
+                    closeVault();
+                    store.delete(note);
+                    refresh();
+                    toast("Note deleted");
+                });
             } else {
                 store.delete(note);
                 refresh();
@@ -476,6 +570,7 @@ public class MainActivity extends Activity {
             reopenId = open.id;
             open.text = null;
             open = null;
+            closeFind();
             editorScreen.animate().cancel();
             listScreen.animate().cancel();
             clearEditor();
@@ -497,6 +592,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (pin.getVisibility() == View.VISIBLE) pin.cancel();
+        else if (finding() && !findFromList) closeFind();
         else if (open != null) closeEditor();
         else if (search.length() > 0) search.setText("");
         else super.onBackPressed();

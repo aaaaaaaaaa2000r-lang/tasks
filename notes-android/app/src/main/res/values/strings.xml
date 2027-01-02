@@ -13,5 +13,9 @@
     <string name="no_notes">No notes yet</string>
     <string name="no_results">No results</string>
     <string name="clear">Clear search</string>
+    <string name="find">Search in this note</string>
+    <string name="find_previous">Previous match</string>
+    <string name="find_next">Next match</string>
+    <string name="find_close">Close search</string>
     <string name="write_hint">Start writing…</string>
 </resources>

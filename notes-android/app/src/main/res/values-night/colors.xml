@@ -10,6 +10,7 @@
     <color name="accent">#FFD60A</color>
     <color name="danger">#FF453A</color>
     <color name="highlight">#80B38F00</color>
+    <color name="highlight_current">#FFB27700</color>
     <color name="selection">#66B38F00</color>
     <bool name="light">false</bool>
 </resources>
