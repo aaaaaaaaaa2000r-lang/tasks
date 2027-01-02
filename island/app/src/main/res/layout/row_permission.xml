@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
+    android:gravity="center_vertical" android:paddingHorizontal="16dp"
+    android:background="?android:selectableItemBackground">
+    <TextView android:id="@+id/label" style="@style/Label" />
+    <TextView android:id="@+id/value"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="@color/status" android:textSize="15sp" />
+</LinearLayout>

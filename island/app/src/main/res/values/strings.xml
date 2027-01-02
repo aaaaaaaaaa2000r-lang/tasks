@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Island</string>
+    <string name="channel">Pill is running</string>
+    <string name="permissions">Setup</string>
+    <string name="perm_overlay">Display over other apps</string>
+    <string name="perm_listener">Notification access</string>
+    <string name="perm_battery">Unrestricted battery</string>
+    <string name="granted">Done</string>
+    <string name="grant">Allow</string>
+    <string name="enabled">Show pill</string>
+    <string name="shape">Shape</string>
+    <string name="width">Width</string>
+    <string name="height">Height</string>
+    <string name="offset">Vertical offset</string>
+    <string name="radius">Corner radius</string>
+    <string name="behavior">Hide automatically</string>
+    <string name="hide_live">For live activities</string>
+    <string name="hold">Stay black before fading</string>
+    <string name="hide_fullscreen">In fullscreen apps</string>
+    <string name="hide_landscape">In landscape</string>
+    <string name="dp">%s dp</string>
+    <string name="ms">%s ms</string>
+</resources>
